@@ -1,0 +1,79 @@
+{
+  "name": "dvulabs-smartstock-desktop",
+  "version": "0.1.0",
+  "description": "SmartStock desktop client",
+  "author": "DVULabs",
+  "private": true,
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "npm run stage && electron-builder --win nsis",
+    "pack": "electron-builder --dir",
+    "icon": "node scripts/make-icon.cjs",
+    "stage": "node scripts/prepare-resources.mjs",
+    "dist:only": "electron-builder --win nsis",
+    "stage:runtime": "node scripts/stage-runtime.mjs"
+  },
+  "build": {
+    "appId": "dev.dvulabs.smartstock",
+    "productName": "SmartStock",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "package.json",
+      "build/icon.ico"
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "language": "1033",
+      "multiLanguageInstaller": true,
+      "installerLanguages": [
+        "en_US",
+        "es_ES",
+        "fr_FR",
+        "de_DE"
+      ],
+      "installerSidebar": "build/installerSidebar.bmp",
+      "uninstallerSidebar": "build/uninstallerSidebar.bmp",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "runAfterFinish": true,
+      "shortcutName": "SmartStock",
+      "deleteAppDataOnUninstall": false,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico"
+    },
+    "asar": false,
+    "extraResources": [
+      {
+        "from": "stage",
+        "to": ".",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ]
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "png-to-ico": "^3.0.2",
+    "sharp": "^0.35.6",
+    "embedded-postgres": "^18.7.0-beta.19"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
+  }
+}
