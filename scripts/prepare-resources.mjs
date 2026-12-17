@@ -32,6 +32,8 @@ cpSync(path.join(backend, "prisma", "migrations"), path.join(stageBackend, "pris
 cpSync(path.join(backend, "package.json"), path.join(stageBackend, "package.json"));
 cpSync(path.join(backend, "package-lock.json"), path.join(stageBackend, "package-lock.json"));
 run("npm ci --production --ignore-scripts --no-audit --no-fund", stageBackend);
+// main.js imports dotenv, which the backend lists only as a development dependency (it has none of its own)
+cpSync(path.join(backend, "node_modules", "dotenv"), path.join(stageBackend, "node_modules", "dotenv"), { recursive: true });
 
 // ── Frontend ──
 // NEXT_PUBLIC_API_URL is baked into the browser bundle, so it must be the fixed local API address.

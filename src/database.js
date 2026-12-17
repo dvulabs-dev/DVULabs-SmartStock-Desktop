@@ -49,6 +49,13 @@ async function canConnect(secrets) {
   throw new Error("The SmartStock database is still starting. Try again in a moment.");
 }
 
+/** A connected client with owner rights, for work the low-privilege API role cannot do. */
+async function openOwnerClient(secrets) {
+  const client = connection(OWNER, secrets.owner);
+  await client.connect();
+  return client;
+}
+
 // ── Migrations ──
 // Applies prisma/migrations/*/migration.sql in order inside one transaction each, remembering what ran.
 
@@ -156,4 +163,4 @@ async function stopDatabase() {
   log("database: stopped");
 }
 
-module.exports = { startDatabase, stopDatabase };
+module.exports = { startDatabase, stopDatabase, openOwnerClient };

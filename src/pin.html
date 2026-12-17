@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>SmartStock PIN</title>
+<style>
+  body { font-family: system-ui, sans-serif; display: grid; place-items: center; min-height: 100vh; margin: 0; background: #0f172a; color: #e2e8f0; }
+  form { display: flex; flex-direction: column; gap: .6rem; width: 18rem; text-align: center; }
+  p { color: #94a3b8; margin: 0; }
+  input { padding: .6rem; border: 1px solid #334155; border-radius: .5rem; background: #1e293b; color: #fff; font-size: 1rem; text-align: center; }
+  button { padding: .6rem; border: 0; border-radius: .5rem; background: #2563eb; color: #fff; font-size: 1rem; cursor: pointer; }
+  button.alt { background: #334155; }
+  #error { color: #fca5a5; min-height: 1.2rem; }
+  #code { font-family: monospace; font-size: 1.4rem; color: #fff; user-select: all; }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+<form id="form">
+  <h1 id="title"></h1>
+  <p id="hint"></p>
+  <input id="current" type="password" inputmode="numeric" maxlength="8" placeholder="Current PIN" autocomplete="off" hidden>
+  <input id="pin" type="password" maxlength="32" autocomplete="off">
+  <input id="repeat" type="password" inputmode="numeric" maxlength="8" placeholder="Repeat the PIN" autocomplete="off" hidden>
+  <p id="error" role="alert"></p>
+  <button id="save"></button>
+  <button id="other" type="button" class="alt" hidden></button>
+  <p id="code"></p>
+</form>
+<script>
+  const q = new URLSearchParams(location.search);
+  const settings = q.get("mode") === "settings";
+  const hasPin = q.get("set") === "1";
+  const $ = (id) => document.getElementById(id);
+  const api = window.smartstockDesktop.pin;
+  let forgot = false;
+
+  function draw() {
+    $("title").textContent = settings ? "PIN lock" : forgot ? "Forgot your PIN" : "Enter your PIN";
+    $("hint").textContent = settings ? "Optional. It stops other people opening SmartStock on this computer." : forgot ? "Type your recovery code. The PIN will be removed." : "SmartStock is locked.";
+    $("pin").placeholder = settings ? (hasPin ? "New PIN (4 to 8 digits)" : "PIN (4 to 8 digits)") : forgot ? "Recovery code" : "PIN";
+    $("pin").type = forgot ? "text" : "password";
+    $("current").hidden = !(settings && hasPin);
+    $("repeat").hidden = !settings;
+    $("save").textContent = settings ? (hasPin ? "Change PIN" : "Create PIN") : "Unlock";
+    $("other").hidden = settings && !hasPin;
+    $("other").textContent = settings ? "Remove PIN" : forgot ? "Back to PIN" : "Forgot PIN?";
+    $("error").textContent = "";
+    $("pin").value = "";
+    $("pin").focus();
+  }
+
+  async function send(request) {
+    $("error").textContent = "";
+    const result = await (settings ? api.change(request) : api.unlock(request));
+    if (result.error) return ($("error").textContent = result.error);
+    if (!settings) return;
+    for (const id of ["current", "pin", "repeat", "save", "other"]) $(id).hidden = true;
+    $("hint").textContent = result.code ? "PIN saved. Write down this recovery code: it is shown only once, and it is the only way back in if you forget the PIN." : "PIN removed.";
+    $("code").textContent = result.code || "";
+  }
+
+  $("form").onsubmit = (event) => {
+    event.preventDefault();
+    if (!settings) return send(forgot ? { recoveryCode: $("pin").value } : { pin: $("pin").value });
+    if ($("pin").value !== $("repeat").value) return ($("error").textContent = "The two PINs are not the same.");
+    send({ pin: $("pin").value, currentPin: $("current").value });
+  };
+  $("other").onclick = () => {
+    if (settings) return send({ pin: null, currentPin: $("current").value });
+    forgot = !forgot;
+    draw();
+  };
+  draw();
+</script>
+</body>
+</html>

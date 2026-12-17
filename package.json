@@ -1,17 +1,17 @@
 {
   "name": "dvulabs-smartstock-desktop",
-  "version": "0.1.0",
+  "version": "0.1.3",
   "description": "SmartStock desktop client",
   "author": "DVULabs",
   "private": true,
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "dist": "npm run stage && electron-builder --win nsis",
+    "dist": "npm run stage && npm run dist:only",
     "pack": "electron-builder --dir",
     "icon": "node scripts/make-icon.cjs",
     "stage": "node scripts/prepare-resources.mjs",
-    "dist:only": "electron-builder --win nsis",
+    "dist:only": "node scripts/check-backend.mjs && electron-builder --win nsis",
     "stage:runtime": "node scripts/stage-runtime.mjs"
   },
   "build": {
@@ -64,6 +64,15 @@
           "**/*"
         ]
       }
+    ],
+    "artifactName": "SmartStock-Setup-${version}.${ext}",
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "dvulabs-dev",
+        "repo": "DVULabs-SmartStock-Desktop",
+        "releaseType": "release"
+      }
     ]
   },
   "devDependencies": {
@@ -74,6 +83,7 @@
     "embedded-postgres": "^18.7.0-beta.19"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "pg": "^8.23.1"
   }
 }
