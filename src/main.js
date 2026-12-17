@@ -1,6 +1,6 @@
 const path = require("node:path");
 const fs = require("node:fs");
-const { app, BrowserWindow, shell, session, Menu, ipcMain, dialog } = require("electron");
+const { app, BrowserWindow, shell, session, Menu, Tray, ipcMain, dialog } = require("electron");
 const { FRONTEND_URL, API_URL, paths } = require("./config");
 const { loadSecrets } = require("./secrets");
 const { startDatabase, stopDatabase } = require("./database");
@@ -18,6 +18,11 @@ const SIGNED_OUT_PAGES = ["/", "/login", "/register"];
 // nobody to invite, nothing to subscribe to and nothing to sign out of
 const HIDDEN_ON_DESKTOP = 'a[href="/dashboard/subscription"], a[href="/dashboard/staff"], button[aria-label="Sign out"] { display: none !important; }';
 
+// closing the window leaves SmartStock running, so the daily backup cannot wait for it to quit
+const BACKUP_AFTER_HIDDEN_MS = 60 * 1000;
+const BACKUP_CHECK_MS = 60 * 60 * 1000;
+const ICON = path.join(__dirname, "..", "build", "icon.ico");
+
 // ── State ──
 
 let mainWindow = null;
@@ -28,6 +33,11 @@ let busy = false;
 let locked = false;
 let signedInAt = 0;
 let pinWindow = null;
+let tray = null;
+let booting = false;
+let backingUp = null;
+let backupTimer = null;
+let toldAboutTray = false;
 
 // ── Helpers ──
 
@@ -41,7 +51,21 @@ function isInternal(target) {
 
 function showStatus(error) {
   if (!mainWindow) return;
-  mainWindow.loadFile(path.join(__dirname, "status.html"), error ? { query: { error } } : undefined);
+  const query = error ? { error } : isFirstStart() ? { first: "1" } : {};
+  mainWindow.loadFile(path.join(__dirname, "status.html"), { query });
+}
+
+// ── First start ──
+// The first start after an install or update is slow while Windows checks the new files.
+
+const startedFile = () => path.join(paths.userData, "started-version");
+
+function isFirstStart() {
+  try {
+    return fs.readFileSync(startedFile(), "utf8") !== app.getVersion();
+  } catch {
+    return true;
+  }
 }
 
 function setStatus(text) {
@@ -73,9 +97,10 @@ async function openApp() {
 
 async function lock() {
   locked = true;
-  await endSessions(secrets);
-  await session.defaultSession.cookies.remove(API_URL + "/auth", "refresh_token");
+  // the screen is covered first, so it stays locked even if the database cannot be reached just now
   if (mainWindow) await mainWindow.loadFile(path.join(__dirname, "pin.html"), { query: { mode: "unlock" } });
+  await session.defaultSession.cookies.remove(API_URL + "/auth", "refresh_token");
+  await endSessions(secrets).catch((error) => log(`lock: ${error.message}`));
 }
 
 const enter = () => (pin.isSet() ? lock() : openApp());
@@ -114,6 +139,7 @@ function openPinSettings() {
 // ── Start / stop ──
 
 async function boot() {
+  booting = true;
   try {
     secrets = secrets || loadSecrets(paths.secretsFile);
     setStatus("Opening your data…");
@@ -123,12 +149,16 @@ async function boot() {
     await removeExpiry(secrets);
     await startServices(secrets, setStatus);
     log("boot: services ready");
+    fs.writeFileSync(startedFile(), app.getVersion());
     running = true;
     await enter();
   } catch (error) {
     log(`boot failed: ${error.stack || error}`);
     await shutdownServices();
     showStatus(error.message || String(error));
+    showWindow();
+  } finally {
+    booting = false;
   }
 }
 
@@ -153,6 +183,69 @@ async function withServicesStopped(fn) {
     busy = false;
     await boot();
   }
+}
+
+// ── Background ──
+
+function showWindow() {
+  clearTimeout(backupTimer);
+  if (!mainWindow) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function hideToTray() {
+  pinWindow?.close();
+  mainWindow.hide();
+  if (running && !locked && pin.isSet()) lock().catch((error) => log(`lock failed: ${error.message}`));
+  scheduleBackup(BACKUP_AFTER_HIDDEN_MS);
+  if (toldAboutTray) return;
+  toldAboutTray = true;
+  tray.displayBalloon({ title: "SmartStock is still running", content: "Open it from this icon. Right-click the icon to quit.", icon: ICON });
+}
+
+function scheduleBackup(delay) {
+  clearTimeout(backupTimer);
+  backupTimer = setTimeout(() => {
+    backingUp = backupWhileHidden().finally(() => {
+      backingUp = null;
+      if (mainWindow && !mainWindow.isVisible()) scheduleBackup(BACKUP_CHECK_MS);
+    });
+  }, delay);
+}
+
+/** Takes today's backup if it is missing. The page on screen is left as it is. */
+async function backupWhileHidden() {
+  if (!running || busy || quitting || mainWindow?.isVisible() || !backup.dailyBackupDue()) return;
+  busy = true;
+  try {
+    await shutdownServices();
+    backup.dailyBackup();
+    log("backup: daily copy taken");
+  } catch (error) {
+    log(`backup failed: ${error.stack || error}`);
+  }
+  try {
+    if (quitting) return;
+    await startDatabase(secrets);
+    await removeExpiry(secrets);
+    await startServices(secrets);
+    running = true;
+  } catch (error) {
+    log(`restart after backup failed: ${error.stack || error}`);
+    await shutdownServices();
+    showStatus(error.message || String(error));
+  } finally {
+    busy = false;
+  }
+}
+
+function createTray() {
+  tray = new Tray(ICON);
+  tray.setToolTip("SmartStock");
+  tray.setContextMenu(Menu.buildFromTemplate([{ label: "Open SmartStock", click: showWindow }, { type: "separator" }, { label: "Quit SmartStock", click: () => app.quit() }]));
+  tray.on("click", showWindow);
 }
 
 // ── Update ──
@@ -257,7 +350,7 @@ function createWindow() {
     minHeight: 640,
     show: false,
     title: "SmartStock",
-    icon: path.join(__dirname, "..", "build", "icon.ico"),
+    icon: ICON,
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
@@ -285,6 +378,12 @@ function createWindow() {
   mainWindow.webContents.on("did-fail-load", (_e, code, _d, _u, isMainFrame) => {
     if (isMainFrame && running && code !== -3) showStatus("The SmartStock app stopped responding. Try again.");
   });
+  mainWindow.on("close", (event) => {
+    // a start that failed has nothing to keep running
+    if (quitting || !(running || booting || busy)) return;
+    event.preventDefault();
+    hideToTray();
+  });
   mainWindow.on("closed", () => (mainWindow = null));
 
   showStatus();
@@ -295,11 +394,7 @@ function createWindow() {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on("second-instance", () => {
-    if (!mainWindow) return;
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.focus();
-  });
+  app.on("second-instance", showWindow);
 
   ipcMain.handle("desktop:retry", (event) => {
     if (fromLocalPage(event) && !busy) boot();
@@ -341,6 +436,7 @@ if (!app.requestSingleInstanceLock()) {
       callback(allowed && isInternal(details.requestingUrl || wc.getURL()));
     });
 
+    createTray();
     createWindow();
     boot();
     // a development run has no release to compare with
@@ -352,7 +448,8 @@ if (!app.requestSingleInstanceLock()) {
     if (quitting) return;
     event.preventDefault();
     quitting = true;
-    shutdownServices()
+    Promise.resolve(backingUp)
+      .then(shutdownServices)
       .then(() => backup.dailyBackup())
       .catch(() => {})
       .finally(() => app.exit(0));

@@ -1,5 +1,5 @@
 import { execSync } from "node:child_process";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -17,3 +17,12 @@ writeFileSync(
   JSON.stringify({ name: "smartstock-runtime", private: true, dependencies: { "embedded-postgres": "18.7.0-beta.19" } }, null, 2),
 );
 execSync("npm install --production --no-audit --no-fund", { cwd: dir, stdio: "inherit" });
+
+// ── Visual C++ runtime ──
+// The Postgres binaries need these and a clean Windows PC may not have them, so they ship next to postgres.exe.
+
+const system32 = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32");
+const postgresBin = path.join(dir, "node_modules", "@embedded-postgres", "windows-x64", "native", "bin");
+for (const dll of ["vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll"]) {
+  copyFileSync(path.join(system32, dll), path.join(postgresBin, dll));
+}

@@ -29,12 +29,18 @@ function backupTo(folder) {
   return target;
 }
 
+function todaysFolder() {
+  return path.join(paths.backupsDir, `auto-${new Date().toISOString().slice(0, 10)}`);
+}
+
+function dailyBackupDue() {
+  return !fs.existsSync(todaysFolder()) && fs.existsSync(paths.dataDir);
+}
+
 /** Keeps one automatic copy per day (the newest few) in the app's own folder. */
 function dailyBackup() {
-  const day = new Date().toISOString().slice(0, 10);
-  const target = path.join(paths.backupsDir, `auto-${day}`);
-  if (fs.existsSync(target) || !fs.existsSync(paths.dataDir)) return;
-  copyInto(target);
+  if (!dailyBackupDue()) return;
+  copyInto(todaysFolder());
   const old = fs
     .readdirSync(paths.backupsDir)
     .filter((n) => n.startsWith("auto-"))
@@ -60,4 +66,4 @@ function restoreFrom(folder) {
   return aside;
 }
 
-module.exports = { backupTo, dailyBackup, isBackup, restoreFrom };
+module.exports = { backupTo, dailyBackup, dailyBackupDue, isBackup, restoreFrom };

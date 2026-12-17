@@ -25,6 +25,8 @@ No account, no login and no trial. All of this is done in this folder; the backe
 - `src/local-owner.js` signs the local owner in and keeps the subscription on the top package with no end date.
 - `src/pin.js`: an optional PIN, created from **File > PIN lock…**. It locks the app but does not encrypt the data.
 - `src/main.js` hides the Subscription, Team and Sign out controls.
+- Closing the window keeps SmartStock running by the clock, so it reopens at once (and locks, if there is a PIN). Quit from that icon.
+  While it is hidden, a missing daily backup is taken by restarting the services without touching the page.
 
 ## Releasing an update
 
